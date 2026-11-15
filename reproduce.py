@@ -13,17 +13,24 @@ Outputs:
     results/normal_approximation.png
     results/error_probabilities.png
     results/monte_carlo_check.txt
+    figures/fig_pmf.{pdf,png}, fig_exponent.{pdf,png}, fig_asym.{pdf,png}
 """
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import binom, norm
+from scipy.optimize import minimize_scalar
+from matplotlib import font_manager as fm
 
 OUT = Path("results")
 OUT.mkdir(exist_ok=True)
+FIG = Path("figures")
+FIG.mkdir(exist_ok=True)
 
-P0, P1 = 0.5, 0.6
+# Binary channel monitoring: X_i = 1 if the i-th pilot bit was received wrongly.
+# H0: healthy channel (error prob. 0.02), H1: degraded channel (0.10).
+P0, P1 = 0.02, 0.10
 ALPHA_LIMIT = 0.05
 SEED = 20261108
 N_MC = 500_000
@@ -70,8 +77,71 @@ def finite_sample_row(n):
     }
 
 
+def chernoff_information(p, q):
+    f = lambda l: np.log2(p**l * q**(1 - l) + (1 - p)**l * (1 - q)**(1 - l))
+    r = minimize_scalar(f, bounds=(0, 1), method="bounded")
+    return -r.fun, r.x
+
+
+def make_thesis_figures():
+    """Figures used in coursework.tex (Armenian labels, ArmenianText.ttf)."""
+    fp = Path("ArmenianText.ttf")
+    if fp.exists():
+        fm.fontManager.addfont(str(fp))
+        plt.rcParams["font.family"] = fm.FontProperties(fname=str(fp)).get_name()
+    plt.rcParams.update({"mathtext.fontset": "stix", "axes.spines.top": False,
+                         "axes.spines.right": False})
+    blue, red = "#5b7fb5", "#d9826b"
+
+    def save(name):
+        plt.tight_layout()
+        plt.savefig(FIG / f"{name}.pdf")
+        plt.savefig(FIG / f"{name}.png", dpi=200)
+        plt.close()
+
+    # PMF of S_100 under both hypotheses and the NP threshold
+    n = 100
+    t = rejection_threshold(n) + 1
+    j = np.arange(0, 26)
+    plt.figure(figsize=(7.5, 4))
+    plt.bar(j, binom.pmf(j, n, P0), width=1, color=blue, alpha=.75,
+            label=r"$H_0$: Bin(100; 0,02)")
+    plt.bar(j, binom.pmf(j, n, P1), width=1, color=red, alpha=.75,
+            label=r"$H_1$: Bin(100; 0,10)")
+    plt.axvline(t - 0.5, color="k", ls="--", lw=1)
+    plt.text(t - 0.1, plt.ylim()[1] * 0.93, rf"$t_{{100}}={t}$", fontsize=11)
+    plt.xlabel(r"$S_{100}$")
+    plt.ylabel("հավանականություն")
+    plt.legend(frameon=False)
+    save("fig_pmf")
+
+    # exponent -log2(beta)/n versus n
+    grid = np.unique(np.geomspace(10, 2000, 200).astype(int))
+    ex = [finite_sample_row(int(m))["-log2(beta)/n"] for m in grid]
+    D01 = kl_bernoulli(P0, P1)
+    plt.figure(figsize=(7.5, 4))
+    plt.plot(grid, ex, color=blue, lw=1.6, label=r"$-\frac{1}{n}\log_2\beta_n$")
+    plt.axhline(D01, color=red, ls="--", label=rf"$D(P_0\Vert P_1)={D01:.4f}$")
+    plt.xscale("log")
+    plt.xlabel(r"$n$")
+    plt.legend(frameon=False)
+    save("fig_exponent")
+
+    # asymmetry of D for Bern(P0) against Bern(q)
+    q = np.linspace(0.003, 0.5, 400)
+    plt.figure(figsize=(7.5, 4))
+    plt.plot(q, kl_bernoulli(P0, q), color=blue, label=r"$D(\mathrm{Bern}(0{,}02)\Vert\mathrm{Bern}(q))$")
+    plt.plot(q, kl_bernoulli(q, P0), color=red, label=r"$D(\mathrm{Bern}(q)\Vert\mathrm{Bern}(0{,}02))$")
+    plt.axvline(P1, color="k", ls=":", lw=1)
+    plt.text(P1 + 0.005, 0.02, r"$q=0{,}10$", fontsize=10)
+    plt.xlabel(r"$q$")
+    plt.ylabel("բիթ")
+    plt.legend(frameon=False)
+    save("fig_asym")
+
+
 def main():
-    ns = [10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000]
+    ns = [10, 25, 50, 75, 100, 150, 200, 300, 500, 750, 1000]
     df = pd.DataFrame([finite_sample_row(n) for n in ns])
     df.to_csv(OUT / "finite_n_table.csv", index=False, float_format="%.10g")
 
@@ -116,6 +186,10 @@ def main():
     plt.tight_layout()
     plt.savefig(OUT / "error_probabilities.png", dpi=180)
     plt.close()
+
+    make_thesis_figures()
+    c, lam = chernoff_information(P0, P1)
+    print(f"Chernoff information = {c:.5f} bits (lambda = {lam:.3f})")
 
     # Monte Carlo validation at n=100.
     rng = np.random.default_rng(SEED)
