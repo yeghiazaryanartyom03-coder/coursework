@@ -1,7 +1,7 @@
 Seed: 20261108
 Replications per hypothesis: 500000
 n: 100
-NP threshold: reject H0 if S_n > 5
+NP threshold: reject H0 if S_n > 48
 
-alpha exact = 0.01548364; Monte Carlo = 0.01532200; MC standard error ≈ 0.00017461
-beta exact  = 0.05757689; Monte Carlo = 0.05769000; MC standard error ≈ 0.00032943
+alpha exact = 0.04230142; Monte Carlo = 0.04215200; MC standard error ≈ 0.00028465
+beta exact  = 0.75957337; Monte Carlo = 0.75875800; MC standard error ≈ 0.00060435

@@ -3,7 +3,7 @@
 Reproduce the finite-sample calculations for the coursework.
 
 Requirements:
-    python -m pip install numpy scipy pandas matplotlib
+    python -m pip install -r requirements.txt
 
 Run from this directory:
     python reproduce.py
@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import binom, norm
-from scipy.optimize import minimize_scalar
+from scipy.optimize import brentq, minimize_scalar
 from matplotlib import font_manager as fm
 
 OUT = Path("results")
@@ -28,9 +28,9 @@ OUT.mkdir(exist_ok=True)
 FIG = Path("figures")
 FIG.mkdir(exist_ok=True)
 
-# Binary channel monitoring: X_i = 1 if the i-th pilot bit was received wrongly.
-# H0: healthy channel (error prob. 0.02), H1: degraded channel (0.10).
-P0, P1 = 0.02, 0.10
+# Binary feature in a message: X_i = 1 when the selected feature is present.
+# H0: cover-image LSB; H1: half the positions replaced by random payload bits.
+P0, P1 = 0.40, 0.45
 ALPHA_LIMIT = 0.05
 SEED = 20261108
 N_MC = 500_000
@@ -44,7 +44,7 @@ def kl_bernoulli(p, q):
 def rejection_threshold(n, alpha_limit=ALPHA_LIMIT):
     """
     NP test: reject H0 when S_n > k.
-    Choose the largest integer k for which P0(S_n > k) <= alpha_limit.
+    Choose the smallest integer k for which P0(S_n > k) <= alpha_limit.
     """
     candidates = np.arange(n + 1)
     tails = binom.sf(candidates, n, P0)
@@ -57,7 +57,6 @@ def finite_sample_row(n):
     alpha = float(binom.sf(k, n, P0))
     beta = float(binom.cdf(k, n, P1))
     d01 = kl_bernoulli(P0, P1)
-    d10 = kl_bernoulli(P1, P0)
 
     # Pinsker + Le Cam: alpha + beta >= 1 - TV(P0^n,P1^n),
     # TV <= sqrt(KL_nats/2) = sqrt(n * D_bits * ln(2) / 2).
@@ -102,12 +101,12 @@ def make_thesis_figures():
     # PMF of S_100 under both hypotheses and the NP threshold
     n = 100
     t = rejection_threshold(n) + 1
-    j = np.arange(0, 26)
+    j = np.arange(20, 66)
     plt.figure(figsize=(7.5, 4))
     plt.bar(j, binom.pmf(j, n, P0), width=1, color=blue, alpha=.75,
-            label=r"$H_0$: Bin(100; 0,02)")
+            label=r"$H_0$: Bin(100; 0,40)")
     plt.bar(j, binom.pmf(j, n, P1), width=1, color=red, alpha=.75,
-            label=r"$H_1$: Bin(100; 0,10)")
+            label=r"$H_1$: Bin(100; 0,45)")
     plt.axvline(t - 0.5, color="k", ls="--", lw=1)
     plt.text(t - 0.1, plt.ylim()[1] * 0.93, rf"$t_{{100}}={t}$", fontsize=11)
     plt.xlabel(r"$S_{100}$")
@@ -128,12 +127,12 @@ def make_thesis_figures():
     save("fig_exponent")
 
     # asymmetry of D for Bern(P0) against Bern(q)
-    q = np.linspace(0.003, 0.5, 400)
+    q = np.linspace(0.20, 0.65, 400)
     plt.figure(figsize=(7.5, 4))
-    plt.plot(q, kl_bernoulli(P0, q), color=blue, label=r"$D(\mathrm{Bern}(0{,}02)\Vert\mathrm{Bern}(q))$")
-    plt.plot(q, kl_bernoulli(q, P0), color=red, label=r"$D(\mathrm{Bern}(q)\Vert\mathrm{Bern}(0{,}02))$")
+    plt.plot(q, kl_bernoulli(P0, q), color=blue, label=r"$D(\mathrm{Bern}(0{,}40)\Vert\mathrm{Bern}(q))$")
+    plt.plot(q, kl_bernoulli(q, P0), color=red, label=r"$D(\mathrm{Bern}(q)\Vert\mathrm{Bern}(0{,}40))$")
     plt.axvline(P1, color="k", ls=":", lw=1)
-    plt.text(P1 + 0.005, 0.02, r"$q=0{,}10$", fontsize=10)
+    plt.text(P1 + 0.005, 0.02, r"$q=0{,}45$", fontsize=10)
     plt.xlabel(r"$q$")
     plt.ylabel("բիթ")
     plt.legend(frameon=False)
@@ -141,7 +140,7 @@ def make_thesis_figures():
 
 
 def main():
-    ns = [10, 25, 50, 75, 100, 150, 200, 300, 500, 750, 1000]
+    ns = [10, 25, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 2000]
     df = pd.DataFrame([finite_sample_row(n) for n in ns])
     df.to_csv(OUT / "finite_n_table.csv", index=False, float_format="%.10g")
 
@@ -163,7 +162,8 @@ def main():
     plt.grid(True, which="both", alpha=0.25)
     plt.legend()
     plt.tight_layout()
-    plt.savefig(OUT / "normal_approximation.png", dpi=180)
+    for folder in (OUT, FIG):
+        plt.savefig(folder / "normal_approximation.png", dpi=180)
     plt.close()
 
     # Figure 2: both errors for the exact NP threshold.
@@ -184,12 +184,17 @@ def main():
     plt.grid(True, which="both", alpha=0.25)
     plt.legend()
     plt.tight_layout()
-    plt.savefig(OUT / "error_probabilities.png", dpi=180)
+    for folder in (OUT, FIG):
+        plt.savefig(folder / "error_probabilities.png", dpi=180)
     plt.close()
 
     make_thesis_figures()
     c, lam = chernoff_information(P0, P1)
     print(f"Chernoff information = {c:.5f} bits (lambda = {lam:.3f})")
+    for exponent in (0.001, 0.002):
+        t = brentq(lambda x: kl_bernoulli(x, P0) - exponent, P0, P1)
+        print(f"Tradeoff: E_alpha={exponent:.3f}, t={t:.6f}, "
+              f"E_beta={kl_bernoulli(t, P1):.6f}")
 
     # Monte Carlo validation at n=100.
     rng = np.random.default_rng(SEED)
