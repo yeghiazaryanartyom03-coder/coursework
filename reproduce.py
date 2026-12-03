@@ -14,6 +14,7 @@ Outputs:
     results/error_probabilities.png
     results/monte_carlo_check.txt
     figures/fig_pmf.{pdf,png}, fig_exponent.{pdf,png}, fig_asym.{pdf,png}
+    figures/fig_roc.{pdf,png}, fig_beta_alternatives.{pdf,png}, fig_payload.{pdf,png}
 """
 from pathlib import Path
 import numpy as np
@@ -43,7 +44,7 @@ def kl_bernoulli(p, q):
 
 def rejection_threshold(n, alpha_limit=ALPHA_LIMIT):
     """
-    NP test: reject H0 when S_n > k.
+    NP test: reject H0 when S_n > k, i.e. S_n >= t = k + 1 (t as in the text).
     Choose the smallest integer k for which P0(S_n > k) <= alpha_limit.
     """
     candidates = np.arange(n + 1)
@@ -68,7 +69,7 @@ def finite_sample_row(n):
                                 np.sqrt(n * P1 * (1 - P1))))
 
     return {
-        "n": n, "threshold_k": k, "alpha_exact": alpha,
+        "n": n, "threshold_t": k + 1, "alpha_exact": alpha,
         "beta_exact": beta, "alpha_plus_beta": alpha + beta,
         "beta_normal_approx": beta_normal,
         "pinsker_le_cam_lower_bound_sum_error": sum_error_lower,
@@ -82,14 +83,18 @@ def chernoff_information(p, q):
     return -r.fun, r.x
 
 
-def make_thesis_figures():
-    """Figures used in coursework.tex (Armenian labels, ArmenianText.ttf)."""
+def setup_style():
+    """Armenian font and common style for every figure."""
     fp = Path("ArmenianText.ttf")
     if fp.exists():
         fm.fontManager.addfont(str(fp))
         plt.rcParams["font.family"] = fm.FontProperties(fname=str(fp)).get_name()
     plt.rcParams.update({"mathtext.fontset": "stix", "axes.spines.top": False,
                          "axes.spines.right": False})
+
+
+def make_thesis_figures():
+    """Figures used in coursework.tex (Armenian labels, ArmenianText.ttf)."""
     blue, red = "#5b7fb5", "#d9826b"
 
     def save(name):
@@ -138,8 +143,38 @@ def make_thesis_figures():
     plt.legend(frameon=False)
     save("fig_asym")
 
+    # ROC for the non-randomized likelihood-ratio test, n=1000.
+    n = 1000
+    thresholds = np.arange(n + 1)
+    plt.figure(figsize=(7.5, 4))
+    plt.plot(binom.sf(thresholds, n, P0), binom.sf(thresholds, n, P1), color=blue)
+    plt.plot([0, 1], [0, 1], '--', color='gray')
+    plt.xlim(0, 1); plt.ylim(0, 1)
+    plt.xlabel(r'$\alpha$'); plt.ylabel(r'$1-\beta$')
+    save('fig_roc')
+
+    grid = np.unique(np.geomspace(50, 5000, 180).astype(int))
+    plt.figure(figsize=(7.5, 4))
+    for alt in (0.42, 0.45, 0.50):
+        betas = [binom.cdf(rejection_threshold(int(n)), int(n), alt) for n in grid]
+        plt.plot(grid, betas, label=rf'$p_1={alt:.2f}$')
+    plt.axhline(.05, color='gray', ls='--')
+    plt.xscale('log'); plt.yscale('log')
+    plt.xlabel(r'$n$'); plt.ylabel(r'$\beta$'); plt.legend(frameon=False)
+    save('fig_beta_alternatives')
+
+    replacement = np.linspace(0, 1, 101)
+    alt_probs = (1-replacement)*P0 + replacement*.5
+    k = rejection_threshold(1000)
+    plt.figure(figsize=(7.5, 4))
+    plt.plot(replacement, binom.cdf(k, 1000, alt_probs), color=blue)
+    plt.axvline(.5, color='gray', ls='--')
+    plt.xlabel(r'$\rho$'); plt.ylabel(r'$\beta$')
+    save('fig_payload')
+
 
 def main():
+    setup_style()
     ns = [10, 25, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 2000]
     df = pd.DataFrame([finite_sample_row(n) for n in ns])
     df.to_csv(OUT / "finite_n_table.csv", index=False, float_format="%.10g")
@@ -152,13 +187,12 @@ def main():
         exact.append(row["beta_exact"])
         approx.append(row["beta_normal_approx"])
     plt.figure(figsize=(8.5, 5))
-    plt.plot(grid, exact, label="Exact binomial probability")
-    plt.plot(grid, approx, "--", label="Normal approximation (continuity correction)")
+    plt.plot(grid, exact, label="Ճշգրիտ բինոմային արժեք")
+    plt.plot(grid, approx, "--", label="Նորմալ մոտարկում (շարունակականության ուղղմամբ)")
     plt.xscale("log")
     plt.yscale("log")
-    plt.xlabel("Sample size n")
-    plt.ylabel("Type-II error β")
-    plt.title("Finite-sample Type-II error under H1")
+    plt.xlabel("Ընտրանքի ծավալ $n$")
+    plt.ylabel("II տեսակի սխալ $\\beta$")
     plt.grid(True, which="both", alpha=0.25)
     plt.legend()
     plt.tight_layout()
@@ -173,14 +207,13 @@ def main():
         alpha_values.append(r["alpha_exact"])
         beta_values.append(r["beta_exact"])
     plt.figure(figsize=(8.5, 5))
-    plt.plot(grid, alpha_values, label="Type-I error α")
-    plt.plot(grid, beta_values, label="Type-II error β")
-    plt.axhline(ALPHA_LIMIT, linestyle=":", label="α limit = 0.05")
+    plt.plot(grid, alpha_values, label="I տեսակի սխալ $\\alpha$")
+    plt.plot(grid, beta_values, label="II տեսակի սխալ $\\beta$")
+    plt.axhline(ALPHA_LIMIT, linestyle=":", label="$\\alpha=0.05$ սահման")
     plt.xscale("log")
     plt.yscale("log")
-    plt.xlabel("Sample size n")
-    plt.ylabel("Error probability")
-    plt.title("Exact Neyman–Pearson errors")
+    plt.xlabel("Ընտրանքի ծավալ $n$")
+    plt.ylabel("Սխալի հավանականություն")
     plt.grid(True, which="both", alpha=0.25)
     plt.legend()
     plt.tight_layout()
@@ -196,6 +229,16 @@ def main():
         print(f"Tradeoff: E_alpha={exponent:.3f}, t={t:.6f}, "
               f"E_beta={kl_bernoulli(t, P1):.6f}")
 
+    # Exact first n meeting alpha<=.05 and beta<=.05; discreteness makes
+    # the power non-monotone, so search every n rather than binary-searching.
+    for n in range(1, 10001):
+        row = finite_sample_row(n)
+        if row['beta_exact'] <= 0.05:
+            print(f"First n with both errors <= 0.05: n={n}, "
+                  f"threshold={row['threshold_t']}, "
+                  f"alpha={row['alpha_exact']:.8f}, beta={row['beta_exact']:.8f}")
+            break
+
     # Monte Carlo validation at n=100.
     rng = np.random.default_rng(SEED)
     n = 100
@@ -210,7 +253,7 @@ def main():
     se_beta = np.sqrt(exact_beta * (1 - exact_beta) / N_MC)
     report = (
         f"Seed: {SEED}\nReplications per hypothesis: {N_MC}\nn: {n}\n"
-        f"NP threshold: reject H0 if S_n > {k}\n\n"
+        f"NP threshold: reject H0 if S_n >= {k + 1}\n\n"
         f"alpha exact = {exact_alpha:.8f}; Monte Carlo = {mc_alpha:.8f}; "
         f"MC standard error ≈ {se_alpha:.8f}\n"
         f"beta exact  = {exact_beta:.8f}; Monte Carlo = {mc_beta:.8f}; "
