@@ -10,18 +10,20 @@ Run from this directory:
 
 Outputs:
     results/finite_n_table.csv
+    results/sample_sizes.csv, results/threshold_levels.csv, results/five_trials.csv
+    results/concentration.csv
     results/normal_approximation.png
     results/error_probabilities.png
     results/monte_carlo_check.txt
     figures/fig_pmf.{pdf,png}, fig_exponent.{pdf,png}, fig_asym.{pdf,png}
     figures/fig_roc.{pdf,png}, fig_beta_alternatives.{pdf,png}, fig_payload.{pdf,png}
+    figures/fig_concentration.{pdf,png}, fig_levels.{pdf,png}
 """
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import binom, norm
-from scipy.optimize import brentq, minimize_scalar
 from matplotlib import font_manager as fm
 
 OUT = Path("results")
@@ -47,40 +49,49 @@ def rejection_threshold(n, alpha_limit=ALPHA_LIMIT):
     NP test: reject H0 when S_n > k, i.e. S_n >= t = k + 1 (t as in the text).
     Choose the smallest integer k for which P0(S_n > k) <= alpha_limit.
     """
-    candidates = np.arange(n + 1)
-    tails = binom.sf(candidates, n, P0)
-    valid = candidates[tails <= alpha_limit]
-    return int(valid[0]) if len(valid) else n
+    return int(binom.ppf(1 - alpha_limit, n, P0))
 
 
-def finite_sample_row(n):
-    k = rejection_threshold(n)
+def finite_sample_row(n, alt=P1, alpha_limit=ALPHA_LIMIT):
+    k = rejection_threshold(n, alpha_limit)
     alpha = float(binom.sf(k, n, P0))
-    beta = float(binom.cdf(k, n, P1))
-    d01 = kl_bernoulli(P0, P1)
-
-    # Pinsker + Le Cam: alpha + beta >= 1 - TV(P0^n,P1^n),
-    # TV <= sqrt(KL_nats/2) = sqrt(n * D_bits * ln(2) / 2).
-    pinsker_tv_upper = min(1.0, np.sqrt(n * d01 * np.log(2) / 2))
-    sum_error_lower = max(0.0, 1.0 - pinsker_tv_upper)
+    beta = float(binom.cdf(k, n, alt))
 
     # CLT for the binomial lower tail, with continuity correction.
-    beta_normal = float(norm.cdf((k + 0.5 - n * P1) /
-                                np.sqrt(n * P1 * (1 - P1))))
+    beta_normal = float(norm.cdf((k + 0.5 - n * alt) /
+                                np.sqrt(n * alt * (1 - alt))))
 
     return {
         "n": n, "threshold_t": k + 1, "alpha_exact": alpha,
         "beta_exact": beta, "alpha_plus_beta": alpha + beta,
         "beta_normal_approx": beta_normal,
-        "pinsker_le_cam_lower_bound_sum_error": sum_error_lower,
         "-log2(beta)/n": -np.log2(beta) / n if beta > 0 else np.nan,
     }
 
 
-def chernoff_information(p, q):
-    f = lambda l: np.log2(p**l * q**(1 - l) + (1 - p)**l * (1 - q)**(1 - l))
-    r = minimize_scalar(f, bounds=(0, 1), method="bounded")
-    return -r.fun, r.x
+def write_examples():
+    successes = np.arange(6)
+    mass0 = binom.pmf(successes, 5, P0)
+    mass1 = binom.pmf(successes, 5, P1)
+    pd.DataFrame({"s": successes, "prob_H0": mass0, "prob_H1": mass1,
+                  "likelihood_ratio": mass1 / mass0}).to_csv(OUT / "five_trials.csv", index=False)
+
+    levels = [dict(alpha_limit=a, **finite_sample_row(1000, alpha_limit=a))
+              for a in (0.05, 0.01)]
+    pd.DataFrame(levels).to_csv(OUT / "threshold_levels.csv", index=False)
+
+    # Check every integer n. Exact power can drop when the integer threshold jumps.
+    ns = np.arange(1, 10001)
+    ks = binom.ppf(1 - ALPHA_LIMIT, ns, P0)
+    allowed = binom.sf(ks, ns, P0) <= ALPHA_LIMIT
+    rows = []
+    for alt in (0.42, 0.45, 0.50):
+        hits = ns[allowed & (binom.cdf(ks, ns, alt) <= 0.05)]
+        if not len(hits):
+            raise ValueError(f"No qualifying n up to {ns[-1]} for p1={alt}")
+        rows.append(dict(p1=alt, kl_bits=kl_bernoulli(P0, alt),
+                         **finite_sample_row(int(hits[0]), alt)))
+    pd.DataFrame(rows).to_csv(OUT / "sample_sizes.csv", index=False)
 
 
 def setup_style():
@@ -145,10 +156,15 @@ def make_thesis_figures():
 
     # ROC for the non-randomized likelihood-ratio test, n=1000.
     n = 1000
-    thresholds = np.arange(n + 1)
+    thresholds = np.arange(-1, n + 1)
     plt.figure(figsize=(7.5, 4))
     plt.plot(binom.sf(thresholds, n, P0), binom.sf(thresholds, n, P1), color=blue)
     plt.plot([0, 1], [0, 1], '--', color='gray')
+    for limit in (0.01, 0.05):
+        row = finite_sample_row(n, alpha_limit=limit)
+        plt.scatter(row["alpha_exact"], 1 - row["beta_exact"],
+                    label=rf'$t={row["threshold_t"]}$', zorder=3)
+    plt.legend(frameon=False)
     plt.xlim(0, 1); plt.ylim(0, 1)
     plt.xlabel(r'$\alpha$'); plt.ylabel(r'$1-\beta$')
     save('fig_roc')
@@ -171,6 +187,38 @@ def make_thesis_figures():
     plt.axvline(.5, color='gray', ls='--')
     plt.xlabel(r'$\rho$'); plt.ylabel(r'$\beta$')
     save('fig_payload')
+
+    # Exact masses of L_n, grouped in equal-width intervals on a common scale.
+    z1, z0 = np.log2(P0 / P1), np.log2((1 - P0) / (1 - P1))
+    bins = np.linspace(z1 - .002, z0 + .002, 55)
+    fig, axes = plt.subplots(3, 1, figsize=(7.5, 5.2), sharex=True, sharey=True)
+    concentration = []
+    for ax, n in zip(axes, (10, 100, 1000)):
+        s = np.arange(n + 1)
+        log_ratios = z0 + (s / n) * (z1 - z0)
+        weights = binom.pmf(s, n, P0)
+        inside = np.abs(log_ratios - D01) <= 0.01
+        concentration.append(dict(n=n, s_min=s[inside].min(), s_max=s[inside].max(),
+                                  probability=weights[inside].sum()))
+        ax.hist(log_ratios, bins=bins, weights=weights,
+                color=blue, label=rf'$n={n}$')
+        ax.axvline(D01, color=red, ls='--', label=r'$D(P_0\Vert P_1)$')
+        ax.legend(frameon=False, loc='upper left', ncol=2)
+    axes[1].set_ylabel('հավանականություն')
+    axes[-1].set_xlabel(r'$L_n$ (բիթ)')
+    save('fig_concentration')
+    pd.DataFrame(concentration).to_csv(OUT / "concentration.csv", index=False)
+
+    grid = np.unique(np.geomspace(50, 2000, 160).astype(int))
+    plt.figure(figsize=(7.5, 4))
+    for limit in (0.05, 0.01):
+        k = binom.ppf(1 - limit, grid, P0)
+        plt.plot(grid, binom.cdf(k, grid, P1), label=rf'$\alpha\leq {limit:.2f}$')
+    plt.xlabel(r'$n$')
+    plt.ylabel(r'$\beta_n$')
+    plt.yscale('log')
+    plt.legend(frameon=False)
+    save('fig_levels')
 
 
 def main():
@@ -222,22 +270,7 @@ def main():
     plt.close()
 
     make_thesis_figures()
-    c, lam = chernoff_information(P0, P1)
-    print(f"Chernoff information = {c:.5f} bits (lambda = {lam:.3f})")
-    for exponent in (0.001, 0.002):
-        t = brentq(lambda x: kl_bernoulli(x, P0) - exponent, P0, P1)
-        print(f"Tradeoff: E_alpha={exponent:.3f}, t={t:.6f}, "
-              f"E_beta={kl_bernoulli(t, P1):.6f}")
-
-    # Exact first n meeting alpha<=.05 and beta<=.05; discreteness makes
-    # the power non-monotone, so search every n rather than binary-searching.
-    for n in range(1, 10001):
-        row = finite_sample_row(n)
-        if row['beta_exact'] <= 0.05:
-            print(f"First n with both errors <= 0.05: n={n}, "
-                  f"threshold={row['threshold_t']}, "
-                  f"alpha={row['alpha_exact']:.8f}, beta={row['beta_exact']:.8f}")
-            break
+    write_examples()
 
     # Monte Carlo validation at n=100.
     rng = np.random.default_rng(SEED)
