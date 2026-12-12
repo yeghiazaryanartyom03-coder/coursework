@@ -11,7 +11,7 @@ Run from this directory:
 Outputs:
     results/finite_n_table.csv
     results/sample_sizes.csv, results/threshold_levels.csv, results/five_trials.csv
-    results/concentration.csv
+    results/concentration.csv, results/type_thresholds.csv
     results/normal_approximation.png
     results/error_probabilities.png
     results/monte_carlo_check.txt
@@ -19,11 +19,13 @@ Outputs:
     figures/fig_roc.{pdf,png}, fig_beta_alternatives.{pdf,png}, fig_payload.{pdf,png}
     figures/fig_concentration.{pdf,png}, fig_levels.{pdf,png}
 """
+from math import comb
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.stats import binom, norm
+from scipy.special import rel_entr
 from matplotlib import font_manager as fm
 
 OUT = Path("results")
@@ -40,8 +42,8 @@ N_MC = 500_000
 
 
 def kl_bernoulli(p, q):
-    """KL divergence in bits."""
-    return p * np.log2(p / q) + (1 - p) * np.log2((1 - p) / (1 - q))
+    """KL in bits, including empirical types with zero or all ones."""
+    return (rel_entr(p, q) + rel_entr(1 - p, 1 - q)) / np.log(2)
 
 
 def rejection_threshold(n, alpha_limit=ALPHA_LIMIT):
@@ -70,11 +72,31 @@ def finite_sample_row(n, alt=P1, alpha_limit=ALPHA_LIMIT):
 
 
 def write_examples():
-    successes = np.arange(6)
-    mass0 = binom.pmf(successes, 5, P0)
-    mass1 = binom.pmf(successes, 5, P1)
-    pd.DataFrame({"s": successes, "prob_H0": mass0, "prob_H1": mass1,
-                  "likelihood_ratio": mass1 / mass0}).to_csv(OUT / "five_trials.csv", index=False)
+    n = 5
+    successes = np.arange(n + 1)
+    q = successes / n
+    mass0 = binom.pmf(successes, n, P0)
+    mass1 = binom.pmf(successes, n, P1)
+    pd.DataFrame({
+        "s": successes, "prob_H0": mass0, "prob_H1": mass1,
+        "likelihood_ratio": mass1 / mass0, "q": q,
+        "class_size": [comb(n, k) for k in successes],
+    }).to_csv(OUT / "five_trials.csv", index=False)
+
+    # Reproduce chapter 3 by summing whole type classes on either side of k.
+    n = 1000
+    counts = np.arange(n + 1)
+    alpha = np.cumsum(binom.pmf(counts, n, P0)[::-1])[::-1]
+    beta = np.r_[0.0, np.cumsum(binom.pmf(counts, n, P1)[:-1])]
+    t = int(counts[alpha <= ALPHA_LIMIT][0])
+    k = np.array([t - 1, t, 430])
+    q = k / n
+    d0, d1 = kl_bernoulli(q, P0), kl_bernoulli(q, P1)
+    pd.DataFrame({
+        "n": n, "k": k, "q": q, "D_Q_P0_bits": d0, "D_Q_P1_bits": d1,
+        "log2_LR_per_bit": d0 - d1, "alpha_if_threshold_k": alpha[k],
+        "beta_if_threshold_k": beta[k], "reject_at_selected_threshold": k >= t,
+    }).to_csv(OUT / "type_thresholds.csv", index=False)
 
     levels = [dict(alpha_limit=a, **finite_sample_row(1000, alpha_limit=a))
               for a in (0.05, 0.01)]
@@ -139,6 +161,7 @@ def make_thesis_figures():
     plt.axhline(D01, color=red, ls="--", label=rf"$D(P_0\Vert P_1)={D01:.4f}$")
     plt.xscale("log")
     plt.xlabel(r"$n$")
+    plt.ylabel("բիթ / դիտարկում")
     plt.legend(frameon=False)
     save("fig_exponent")
 
@@ -154,11 +177,12 @@ def make_thesis_figures():
     plt.legend(frameon=False)
     save("fig_asym")
 
-    # ROC for the non-randomized likelihood-ratio test, n=1000.
+    # Each marker is an integer threshold; the segments allow boundary randomization.
     n = 1000
     thresholds = np.arange(-1, n + 1)
     plt.figure(figsize=(7.5, 4))
-    plt.plot(binom.sf(thresholds, n, P0), binom.sf(thresholds, n, P1), color=blue)
+    plt.plot(binom.sf(thresholds, n, P0), binom.sf(thresholds, n, P1),
+             color=blue, linewidth=1, marker=".", markersize=3)
     plt.plot([0, 1], [0, 1], '--', color='gray')
     for limit in (0.01, 0.05):
         row = finite_sample_row(n, alpha_limit=limit)
