@@ -23,6 +23,9 @@ from math import comb
 from pathlib import Path
 import numpy as np
 import pandas as pd
+import matplotlib
+
+matplotlib.use("Agg")  # This script saves figures and runs without a window system.
 import matplotlib.pyplot as plt
 from scipy.stats import binom, norm
 from scipy.special import rel_entr
