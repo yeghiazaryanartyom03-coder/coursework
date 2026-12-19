@@ -11,7 +11,7 @@ Run from this directory:
 Outputs:
     results/finite_n_table.csv
     results/sample_sizes.csv, results/threshold_levels.csv, results/five_trials.csv
-    results/concentration.csv, results/type_thresholds.csv
+    results/error_exponents.csv, results/concentration.csv, results/type_thresholds.csv
     results/normal_approximation.png
     results/error_probabilities.png
     results/monte_carlo_check.txt
@@ -19,7 +19,8 @@ Outputs:
     figures/fig_roc.{pdf,png}, fig_beta_alternatives.{pdf,png}, fig_payload.{pdf,png}
     figures/fig_concentration.{pdf,png}, fig_levels.{pdf,png}
 """
-from math import comb
+from itertools import product
+from math import comb, log2, prod
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -74,6 +75,28 @@ def finite_sample_row(n, alt=P1, alpha_limit=ALPHA_LIMIT):
     }
 
 
+def verify_five_bits():
+    """Check class sizes, probabilities, KL scores and errors by enumerating strings."""
+    sizes = np.zeros(6, dtype=int)
+    masses = np.zeros((2, 6))
+    for bits in product((0, 1), repeat=5):
+        k = sum(bits)
+        sizes[k] += 1
+        probabilities = [prod(p if bit else 1 - p for bit in bits) for p in (P0, P1)]
+        masses[:, k] += probabilities
+        score = kl_bernoulli(k / 5, P0) - kl_bernoulli(k / 5, P1)
+        np.testing.assert_allclose(log2(probabilities[1] / probabilities[0]) / 5, score)
+        for p, probability in zip((P0, P1), probabilities):
+            np.testing.assert_allclose(probability, binom.pmf(k, 5, p) / comb(5, k))
+
+    np.testing.assert_array_equal(sizes, [1, 5, 10, 10, 5, 1])
+    for mass, p in zip(masses, (P0, P1)):
+        np.testing.assert_allclose(mass, binom.pmf(np.arange(6), 5, p))
+    threshold = rejection_threshold(5) + 1
+    np.testing.assert_allclose(masses[0, threshold:].sum(), binom.sf(threshold - 1, 5, P0))
+    np.testing.assert_allclose(masses[1, :threshold].sum(), binom.cdf(threshold - 1, 5, P1))
+
+
 def write_examples():
     n = 5
     successes = np.arange(n + 1)
@@ -117,6 +140,7 @@ def write_examples():
         rows.append(dict(p1=alt, kl_bits=kl_bernoulli(P0, alt),
                          **finite_sample_row(int(hits[0]), alt)))
     pd.DataFrame(rows).to_csv(OUT / "sample_sizes.csv", index=False)
+    return rows
 
 
 def setup_style():
@@ -129,7 +153,7 @@ def setup_style():
                          "axes.spines.right": False})
 
 
-def make_thesis_figures():
+def make_thesis_figures(sample_sizes):
     """Figures used in coursework.tex (Armenian labels, ArmenianText.ttf)."""
     blue, red = "#5b7fb5", "#d9826b"
 
@@ -142,39 +166,55 @@ def make_thesis_figures():
     # PMF of S_100 under both hypotheses and the NP threshold
     n = 100
     t = rejection_threshold(n) + 1
-    j = np.arange(20, 66)
-    plt.figure(figsize=(7.5, 4))
-    plt.bar(j, binom.pmf(j, n, P0), width=1, color=blue, alpha=.75,
-            label=r"$H_0$: Bin(100; 0,40)")
-    plt.bar(j, binom.pmf(j, n, P1), width=1, color=red, alpha=.75,
-            label=r"$H_1$: Bin(100; 0,45)")
-    plt.axvline(t - 0.5, color="k", ls="--", lw=1)
-    plt.text(t - 0.1, plt.ylim()[1] * 0.93, rf"$t_{{100}}={t}$", fontsize=11)
-    plt.xlabel(r"$S_{100}$")
-    plt.ylabel("հավանականություն")
-    plt.legend(frameon=False)
+    j = np.arange(n + 1)
+    fig, axes = plt.subplots(2, 1, figsize=(7.5, 4.3), sharex=True, sharey=True)
+    for index, (ax, p, error, color, symbol) in enumerate([
+        (axes[0], P0, j >= t, blue, r"\alpha"),
+        (axes[1], P1, j < t, red, r"\beta"),
+    ]):
+        mass = binom.pmf(j, n, p)
+        ax.bar(j, mass, width=0.95, color="#dee3ea")
+        ax.bar(j[error], mass[error], width=0.95, color=color)
+        ax.axvline(t - 0.5, color="black", ls="--", lw=1)
+        ax.set_xlim(13, 70)
+        ax.text(.015, .78, rf"$H_{index}: p={p:.2f}$", transform=ax.transAxes)
+        ax.text(.015, .52, rf"${symbol}={mass[error].sum():.4f}$",
+                color=color, transform=ax.transAxes, fontsize=12)
+    axes[0].text(t + 0.6, .07, rf"$t={t}$")
+    axes[1].set_xlabel(r"$S_{100}$")
+    fig.supylabel("հավանականություն", fontsize=10)
     save("fig_pmf")
 
-    # exponent -log2(beta)/n versus n
-    grid = np.unique(np.geomspace(10, 2000, 200).astype(int))
-    ex = [finite_sample_row(int(m))["-log2(beta)/n"] for m in grid]
+    # Use the actual integer threshold for each n, including all cited points.
+    grid = np.unique(np.r_[np.geomspace(100, 100000, 450).astype(int), 1000, 2000, 10000])
+    thresholds = binom.ppf(1 - ALPHA_LIMIT, grid, P0).astype(int) + 1
+    ex = -np.log2(binom.cdf(thresholds - 1, grid, P1)) / grid
     D01 = kl_bernoulli(P0, P1)
+    pd.DataFrame({"n": grid, "threshold_t": thresholds, "-log2(beta)/n": ex,
+                  "D_P0_P1_bits": D01}).to_csv(OUT / "error_exponents.csv", index=False)
     plt.figure(figsize=(7.5, 4))
     plt.plot(grid, ex, color=blue, lw=1.6, label=r"$-\frac{1}{n}\log_2\beta_n$")
-    plt.axhline(D01, color=red, ls="--", label=rf"$D(P_0\Vert P_1)={D01:.4f}$")
+    plt.axhline(D01, color=red, ls="--", label=rf"$D(P_0\Vert P_1)={D01:.5f}$")
+    for n in [1000, 10000, 100000]:
+        value = ex[np.searchsorted(grid, n)]
+        plt.scatter(n, value, color=blue)
+        plt.annotate(f"{value:.5f}", (n, value), xytext=(-4, 9),
+                     textcoords="offset points", ha="right")
     plt.xscale("log")
+    plt.xticks([100, 1000, 10000, 100000], ["100", "1000", "10 000", "100 000"])
+    plt.ylim(.003, .00785)
     plt.xlabel(r"$n$")
     plt.ylabel("բիթ / դիտարկում")
-    plt.legend(frameon=False)
+    plt.legend(frameon=False, loc="lower right")
     save("fig_exponent")
 
     # asymmetry of D for Bern(P0) against Bern(q)
     q = np.linspace(0.20, 0.65, 400)
     plt.figure(figsize=(7.5, 4))
-    plt.plot(q, kl_bernoulli(P0, q), color=blue, label=r"$D(\mathrm{Bern}(0{,}40)\Vert\mathrm{Bern}(q))$")
-    plt.plot(q, kl_bernoulli(q, P0), color=red, label=r"$D(\mathrm{Bern}(q)\Vert\mathrm{Bern}(0{,}40))$")
+    plt.plot(q, kl_bernoulli(P0, q), color=blue, label=r"$D(\mathrm{Bern}(0.40)\Vert\mathrm{Bern}(q))$")
+    plt.plot(q, kl_bernoulli(q, P0), color=red, label=r"$D(\mathrm{Bern}(q)\Vert\mathrm{Bern}(0.40))$")
     plt.axvline(P1, color="k", ls=":", lw=1)
-    plt.text(P1 + 0.005, 0.02, r"$q=0{,}45$", fontsize=10)
+    plt.text(P1 + 0.005, 0.02, r"$q=0.45$", fontsize=10)
     plt.xlabel(r"$q$")
     plt.ylabel("բիթ")
     plt.legend(frameon=False)
@@ -196,14 +236,25 @@ def make_thesis_figures():
     plt.xlabel(r'$\alpha$'); plt.ylabel(r'$1-\beta$')
     save('fig_roc')
 
-    grid = np.unique(np.geomspace(50, 5000, 180).astype(int))
+    grid = np.arange(50, 8001)
+    k = binom.ppf(1 - ALPHA_LIMIT, grid, P0)
     plt.figure(figsize=(7.5, 4))
-    for alt in (0.42, 0.45, 0.50):
-        betas = [binom.cdf(rejection_threshold(int(n)), int(n), alt) for n in grid]
-        plt.plot(grid, betas, label=rf'$p_1={alt:.2f}$')
-    plt.axhline(.05, color='gray', ls='--')
-    plt.xscale('log'); plt.yscale('log')
-    plt.xlabel(r'$n$'); plt.ylabel(r'$\beta$'); plt.legend(frameon=False)
+    for row in sample_sizes:
+        alt, n = row["p1"], row["n"]
+        line, = plt.plot(grid, binom.cdf(k, grid, alt), lw=1, label=rf'$p_1={alt:.2f}$')
+        plt.scatter(n, row["beta_exact"], color=line.get_color(), zorder=4)
+        plt.annotate(str(n), (n, row["beta_exact"]), xytext=(-7, -15),
+                     textcoords="offset points", ha="right", color=line.get_color())
+    plt.axhline(.05, color='gray', ls='--', label=r'$\beta=0.05$')
+    plt.xscale('log')
+    plt.yscale('log')
+    plt.xlim(50, 8000)
+    plt.ylim(.01, 1)
+    ticks = [50, 100, 200, 500, 1000, 2000, 4000, 8000]
+    plt.xticks(ticks, ticks)
+    plt.xlabel(r'$n$')
+    plt.ylabel(r'$\beta$')
+    plt.legend(frameon=False)
     save('fig_beta_alternatives')
 
     replacement = np.linspace(0, 1, 101)
@@ -296,8 +347,9 @@ def main():
         plt.savefig(folder / "error_probabilities.png", dpi=180)
     plt.close()
 
-    make_thesis_figures()
-    write_examples()
+    verify_five_bits()
+    sample_sizes = write_examples()
+    make_thesis_figures(sample_sizes)
 
     # Monte Carlo validation at n=100.
     rng = np.random.default_rng(SEED)
