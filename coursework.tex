@@ -65,27 +65,76 @@
   {}
 \titlespacing*{\subsection}{0pt}{10pt}{6pt}
 
+\newcommand{\worktitle}{Կուլբակ-Լեյբլերի դիվերգենցիայի կիրառությունը վիճակագրական վարկածների ստուգման խնդրում}
+\newcommand{\studentname}{Արտյոմ Եղիազարյան}
+\newcommand{\supervisorname}{Փառանձեմ Հակոբյան}
+\newcommand{\studentgroup}{ՄԹ-340}
+
 \begin{document}
 
-% Տիտղոսաթերթ. լրացնել հաստատության, դասընթացի և ղեկավարի պաշտոնական տվյալները։
-\begin{titlepage}
+% Առաջադրանքի և հաշվեբացատրագրի ձևաթղթեր
+\newgeometry{left=30mm,right=30mm,top=11.5mm,bottom=20mm}
+\begingroup
+\setlength{\parindent}{0pt}
+\newcommand{\formfield}[3]{%
+  \parbox[t]{#1}{\centering
+    \underline{\makebox[\linewidth]{\strut #2}}\par
+    {\footnotesize #3\par}}}
+\newcommand{\signrow}[2]{%
+  \textbf{#1}\hfill
+  \formfield{5.3cm}{#2}{(անուն, ազգանուն)}\hspace{0.35cm}%
+  \formfield{3.4cm}{}{(ստորագրություն)}\par}
+
+\hrule
 \begin{center}
-% Այստեղ կարելի է լրացնել բուհի և ամբիոնի պաշտոնական անվանումները։
-\vspace*{3cm}
-{\Large\bfseries ԿՈՒՐՍԱՅԻՆ ԱՇԽԱՏԱՆՔ}\\[0.8cm]
-\vspace{0.7cm}
-{\large Թեմա՝ «Կուլբակ-Լեյբլերի դիվերգենցիայի կիրառությունը վիճակագրական վարկածների ստուգման խնդրում»}\\[2.0cm]
+  {\large\bfseries ԿՈՒՐՍԱՅԻՆ ԱՇԽԱՏԱՆՔԻ\\[0.3cm] ԱՌԱՋԱԴՐԱՆՔ\par}
+  \vspace{0.45cm}
+  \formfield{9cm}{\studentname}{(ուսանողի անուն, ազգանուն)}
 \end{center}
-\begin{flushright}
-Կատարող՝ Եղիազարյան Արտյոմ\\[0.3cm]
-Ղեկավար՝ Փ. Հակոբյան\\
-\end{flushright}
-\vfill
+\vspace{0.3cm}
+
+\textbf{1. Աշխատանքի թեման՝} \worktitle։\par
+\vspace{0.3cm}
+\textbf{2. Աշխատանքի նախնական տվյալները՝} Կովերի և Թոմասի «Elements of Information Theory» դասագրքի 11.1 և 11.7 բաժինները, անկախ և նույնաբաշխ բիթերի երկու մոդել՝ $p_0=0.40$, $p_1=0.45$, ընտրանքի ծավալը՝ $n=1000$, կեղծ տագնապի թույլատրելի մակարդակը՝ $5\%$։\par
+\vspace{0.3cm}
+\textbf{3. Հաշվեբացատրագրի բովանդակությունը}\par
+\begin{list}{}{\setlength{\leftmargin}{1.2cm}\setlength{\labelwidth}{0.9cm}%
+  \setlength{\labelsep}{0.3cm}\setlength{\itemsep}{0.12cm}}
+  \item[\textbf{3.1}] Տիպերի մեթոդը և KL դիվերգենցիան։
+  \item[\textbf{3.2}] Վարկածների ստուգումը տիպերի միջոցով։
+  \item[\textbf{3.3}] Ստեգանոգրաֆիկ օրինակ և թվային արդյունքներ։
+\end{list}
+\textbf{4. Գրաֆիկական մասի ծավալը՝} 8 նկար։\par
+\vspace{0.3cm}
+\textbf{5. Կատարման ժամանակացույցը՝} \underline{\hspace{6cm}}\par
+\vspace{0.3cm}
+\signrow{6. Աշխատանքի ղեկավար՝}{\supervisorname}
+\vspace{0.4cm}
+\signrow{7. Ամբիոնի վարիչ՝}{}
+\vspace{0.4cm}
+\textbf{8. Ուսանող՝}\hspace{0.4cm}%
+\formfield{8cm}{}{(ամսաթիվ, ուսանողի ստորագրություն)}\par
+\newpage
+
+\hrule
 \begin{center}
-Երևան -- 2026
+  {\Large\bfseries ՀԱՇՎԵԲԱՑԱՏՐԱԳԻՐ}\\[0.3cm]
+  {\large\bfseries ԿՈՒՐՍԱՅԻՆ ԱՇԽԱՏԱՆՔԻ}
 \end{center}
-\end{titlepage}
-\setcounter{page}{2}
+\vspace{1.5cm}
+
+\textbf{Թեմա՝} \worktitle։\par
+\vspace{0.5cm}
+\textbf{Ակադեմիական խումբ՝} \studentgroup\par
+\vspace{0.5cm}
+\signrow{Ուսանող՝}{\studentname}
+\vspace{0.5cm}
+\signrow{Ղեկավար՝}{\supervisorname}
+\vspace{0.5cm}
+\signrow{Ամբիոնի վարիչ՝}{}
+\clearpage
+\endgroup
+\restoregeometry
 
 \renewcommand{\contentsname}{Բովանդակություն}
 \renewcommand{\tablename}{Աղյուսակ}
