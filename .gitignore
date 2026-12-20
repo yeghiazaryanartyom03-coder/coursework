@@ -1,3 +1,14 @@
+# Local study materials and drafts
+/defense-hy.md
+/defense-notes.pdf
+/coursework-settings.tex
+/drafts/
+/private/
+
+# Archives
+*.[zZ][iI][pP]
+
+# LaTeX build files
 *.aux
 *.log
 *.out
@@ -7,4 +18,21 @@
 *.blg
 *.fdb_latexmk
 *.fls
-*.[zZ][iI][pP]
+*.xdv
+*.bcf
+*.run.xml
+*.synctex(busy)
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS and local editor files
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*~
